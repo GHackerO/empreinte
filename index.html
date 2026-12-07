@@ -28,7 +28,8 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 <h1>Ce qu'un site voit de toi</h1>
 <p class="sub">Tout est calculé dans ton navigateur au chargement. Rien n'est envoyé ailleurs, sauf la requête vers un service de géolocalisation IP (ipapi.co ou ipwho.is) pour connaître ton IP publique.</p>
 <div style="margin-top:16px"><span class="note">IP publique</span><div class="big" id="ipbig">…</div><div id="ipsum" class="note"></div></div>
-<button id="geo">Demander la position GPS</button><button id="copy">Copier l'export</button><button id="dl">Télécharger l'export (.json)</button><span id="msg" class="note"></span>
+<div id="prog" class="note" style="margin-top:12px;font-weight:600">Collecte en cours…</div>
+<button id="geo">Demander la position GPS</button><button id="copy" disabled>Copier l'export</button><button id="dl" disabled>Télécharger l'export (.json)</button><button id="clr">Effacer l'historique local</button><span id="msg" class="note"></span>
 </header>
 <main id="out"></main>
 <script>
@@ -41,7 +42,17 @@ function row(s,k,v,cls){R[s.title][k]=v;s.tb.insertAdjacentHTML('beforeend',`<tr
 
 // Ordre d'affichage des sections
 const S={rtc:[]};
-const sAna=sec('ana','Analyse : ce qu\'un système anti-fraude en conclurait','Raisonnement automatique sur les indices de cette page (calculé 5 s après le chargement, puis à nouveau si tu autorises le GPS). Heuristique, comme les vrais systèmes : aucun indice seul ne prouve rien.');
+// Suivi de la collecte : l'analyse et l'export attendent que tout soit terminé
+const TASKS={ip:'IP',lat:'latence',clock:'horloge',cf:'Cloudflare',srv:'serveur',fp:'empreinte'};
+S.todo=new Set(Object.keys(TASKS));
+function done(t){if(!S.todo.delete(t))return;const p=document.getElementById('prog');
+  if(S.todo.size)p.textContent=`Collecte en cours… reste : ${[...S.todo].map(k=>TASKS[k]).join(', ')}`;else finalize()}
+setTimeout(()=>{if(S.todo.size){S.todo.clear();finalize(true)}},25000);
+// Historique local (identifiant persistant de l'appareil, comme le ferait un service)
+let H;try{H=JSON.parse(localStorage.getItem('empreinte_v1'))}catch(e){}
+if(!H||!H.id)H={id:(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)),visits:[]};
+const sAna=sec('ana','Analyse : ce qu\'un système anti-fraude en conclurait','Raisonnement automatique sur tous les indices de cette page, calculé une fois la collecte terminée (puis à nouveau si tu autorises le GPS). Heuristique, comme les vrais systèmes : aucun indice seul ne prouve rien.');
+const sHist=sec('hist','Historique de cet appareil','Un identifiant gardé dans le navigateur relie tes visites successives, comme le cookie ou l\'empreinte d\'un service. Stocké uniquement sur ton appareil.');
 const sNet=sec('net','Réseau et localisation par IP','Ce que n\'importe quel serveur déduit de ton adresse IP. La ville est souvent celle du point de raccordement du FAI.');
 const sSrv=sec('srv','Vu côté serveur (en-têtes HTTP)','Ce que le serveur reçoit à chaque requête, avant même que la page s\'exécute. Disponible seulement si la page est servie par server.py.');
 const sTime=sec('time','Heure, fuseau et langue');
@@ -115,17 +126,19 @@ try{const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19
 const REG=[['ca-central-1','Montréal',45.50,-73.57],['us-east-1','Virginie',39.04,-77.49],['us-west-2','Oregon',45.84,-119.70],['eu-west-3','Paris',48.86,2.35],['eu-west-1','Dublin',53.35,-6.26],['eu-central-1','Francfort',50.11,8.68]];
 S.lat=[];
 async function ping(r){const u=`https://dynamodb.${r}.amazonaws.com/ping`;const t=[];for(let i=0;i<4;i++){const a=performance.now();try{await fetch(u+'?'+Math.random(),{mode:'no-cors',cache:'no-store'})}catch(e){return null}t.push(performance.now()-a)}t.shift();return Math.round(Math.min(...t))}
-(async()=>{for(const g of REG){const ms=await ping(g[0]);S.lat.push({id:g[0],city:g[1],lat:g[2],lon:g[3],ms});row(sLat,g[1],ms==null?'injoignable':ms+' ms')}S.latDone=true;analyse()})();
+Promise.all(REG.map(async g=>({id:g[0],city:g[1],lat:g[2],lon:g[3],ms:await ping(g[0])}))).then(a=>{
+  S.lat=a;a.forEach(x=>row(sLat,x.city,x.ms==null?'injoignable':x.ms+' ms'));S.latDone=true;done('lat')});
 
 // Horloge et CDN : en-têtes de la page elle-même (Date, x-served-by de Fastly sur GitHub Pages)
 const POP={YUL:['Montréal','CA'],YYZ:['Toronto','CA'],YVR:['Vancouver','CA'],CDG:['Paris','FR'],PAR:['Paris','FR'],MRS:['Marseille','FR'],LHR:['Londres','GB'],LCY:['Londres','GB'],FRA:['Francfort','DE'],AMS:['Amsterdam','NL'],BRU:['Bruxelles','BE'],ZRH:['Zurich','CH'],MAD:['Madrid','ES'],MXP:['Milan','IT'],IAD:['Washington','US'],EWR:['New York','US'],JFK:['New York','US'],LGA:['New York','US'],BOS:['Boston','US'],ORD:['Chicago','US']};
 {const t0=Date.now();fetch(location.href,{method:'HEAD',cache:'no-store'}).then(r=>{const t1=Date.now(),sd=r.headers.get('date');
   if(sd){S.clock=(t0+t1)/2-Date.parse(sd);row(sTime,'Écart horloge appareil / serveur',`${(S.clock/1000).toFixed(1)} s (précision ±1 s ; un grand écart trahit une heure réglée à la main)`)}
   const xs=r.headers.get('x-served-by');if(xs){S.pop=xs.split(',').pop().trim().split('-').pop().toUpperCase();row(sNet,'Point de présence CDN (Fastly)',`${xs} → ${POP[S.pop]?POP[S.pop][0]:S.pop}`)}
-}).catch(()=>{})}
+}).catch(()=>{}).finally(()=>done('clock'))}
 // Cloudflare trace : point de présence et détection WARP
 fetch('https://www.cloudflare.com/cdn-cgi/trace',{cache:'no-store'}).then(r=>r.text()).then(t=>{const o=Object.fromEntries(t.trim().split('\n').map(l=>l.split('=')));S.cf=o;
-  row(sNet,'Cloudflare : IP vue',o.ip);row(sNet,'Cloudflare : point de présence',`${o.colo} (pays : ${o.loc})`);row(sNet,'Cloudflare WARP',o.warp)}).catch(()=>{});
+  row(sNet,'Cloudflare : IP vue',o.ip+(isRelay(o.ip)?' (plage de relais Cloudflare : iCloud Private Relay, « Masquer l\'IP aux traqueurs » ou WARP)':''));row(sNet,'Cloudflare : point de présence',`${o.colo} (pays : ${o.loc})`);row(sNet,'Cloudflare WARP',o.warp)}).catch(()=>{}).finally(()=>done('cf'));
+function isRelay(ip){return /^2a09:bac[0-7]:/i.test(String(ip||''))}
 // Voix de synthèse : révèlent les langues et régions installées sur l'OS
 if('speechSynthesis' in window){const vo=()=>{const v=speechSynthesis.getVoices();if(!v.length||R['Appareil et navigateur']['Voix de synthèse'])return;const l=[...new Set(v.map(x=>x.lang))];row(sDev,'Voix de synthèse',`${v.length} voix, ${l.length} langues ; variantes du français : ${l.filter(x=>/^fr/i.test(x)).join(', ')||'aucune'}`)};vo();speechSynthesis.onvoiceschanged=vo}
 
@@ -149,13 +162,17 @@ const cv=document.createElement('canvas');cv.width=240;cv.height=60;const c2=cv.
 c2.textBaseline='top';c2.font='16px Arial';c2.fillStyle='#f60';c2.fillRect(100,1,62,20);c2.fillStyle='#069';c2.fillText('Eden ✓ empreinte 😃',2,15);c2.fillStyle='rgba(102,204,0,.7)';c2.fillText('Eden ✓ empreinte 😃',4,17);
 const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 hash(cv.toDataURL()).then(h=>row(sFp,'Empreinte canvas (SHA-256)',h.slice(0,32)+'…'));
-setTimeout(()=>hash(JSON.stringify(R)).then(h=>row(sFp,'Empreinte globale de cette page',h.slice(0,32)+'…')),2500);
+setTimeout(()=>hash(JSON.stringify(R)).then(h=>row(sFp,'Empreinte globale de cette page',h.slice(0,32)+'…')).finally(()=>done('fp')),2500);
+row(sFp,'Identifiant persistant (stocké localement)',H.id);
 
 // En-têtes vus par le serveur (server.py)
 fetch('/headers').then(r=>r.ok?r.json():Promise.reject()).then(j=>{
   S.srv=j;row(sSrv,'IP vue par le serveur',j.ip);
+  if(j.tcp){row(sSrv,'RTT TCP mesuré par le serveur (noyau)',`${j.tcp.rtt_ms} ms (±${j.tcp.rttvar_ms} ms)`);row(sSrv,'MSS annoncé par le client (SYN)',`${j.tcp.snd_mss} octets${j.tcp.snd_mss<1400?' (réduit : encapsulation possible)':''}`)}
   for(const[k,v]of Object.entries(j.headers))row(sSrv,k,v);
-}).catch(()=>row(sSrv,'Statut','page ouverte sans server.py : en-têtes non disponibles. Le serveur verrait au minimum ton IP, ton User-Agent, Accept-Language et les Client Hints.'));
+  // RTT applicatif : temps d'un aller-retour HTTP complet vers le même serveur
+  return (async()=>{const t=[];for(let i=0;i<4;i++){const a=performance.now();await fetch('/headers?p='+i,{cache:'no-store'});t.push(performance.now()-a)}t.shift();S.appRtt=Math.round(Math.min(...t));row(sSrv,'RTT applicatif mesuré par le navigateur',S.appRtt+' ms')})();
+}).catch(()=>row(sSrv,'Statut','page ouverte sans server.py : en-têtes non disponibles. Le serveur verrait au minimum ton IP, ton User-Agent, Accept-Language et les Client Hints.')).finally(()=>done('srv'));
 
 // IP publique et localisation
 const fmt={ip:'IP publique',version:'Version',city:'Ville',region:'Région',country_name:'Pays',postal:'Code postal',latitude:'Latitude',longitude:'Longitude',timezone:'Fuseau de l\'IP',org:'Fournisseur (FAI)',asn:'Numéro AS'};
@@ -169,7 +186,7 @@ function showIP(d){
 }
 fetch('https://ipapi.co/json/').then(r=>r.json()).then(d=>{if(d.error)throw 0;showIP(d)})
 .catch(()=>fetch('https://ipwho.is/').then(r=>r.json()).then(d=>showIP({ip:d.ip,version:d.type,city:d.city,region:d.region,country_name:d.country,country_code:d.country_code,postal:d.postal,latitude:d.latitude,longitude:d.longitude,timezone:d.timezone?.id,org:d.connection?.isp,asn:d.connection?.asn?'AS'+d.connection.asn:''})))
-.catch(()=>{document.getElementById('ipbig').textContent='indisponible';row(sNet,'Statut','requête bloquée (bloqueur de pub ou page ouverte dans un cadre restreint)')});
+.catch(()=>{document.getElementById('ipbig').textContent='indisponible';row(sNet,'Statut','requête bloquée (bloqueur de pub ou page ouverte dans un cadre restreint)')}).finally(()=>done('ip'));
 
 // GPS
 document.getElementById('geo').onclick=()=>{
@@ -204,11 +221,13 @@ function analyse(){
   // CDN et Cloudflare
   if(S.pop&&POP[S.pop]&&d.country_code){if(POP[S.pop][1]===d.country_code)add(true,`Le CDN te sert depuis ${POP[S.pop][0]}, cohérent avec le pays de l'IP`,0);else add(false,`Le CDN te sert depuis ${POP[S.pop][0]} alors que l'IP est en ${d.country_code}`,15)}
   if(S.cf){if(S.cf.warp&&S.cf.warp!=='off')add(false,'Cloudflare WARP actif (VPN de Cloudflare)',30);
-    if(S.cf.ip&&S.cf.ip.includes(':')===String(d.ip).includes(':')&&S.cf.ip!==d.ip)add(false,`Cloudflare voit une autre IP (${S.cf.ip}) que le service de géolocalisation : sortie réseau instable ou fractionnée`,15)}
+    if(isRelay(S.cf.ip))add(false,`Une partie du trafic sort par un relais Cloudflare (${S.cf.ip}, ${S.cf.loc}) alors que le reste sort en direct par ${d.ip} : signature de l'option Safari « Masquer l'IP aux traqueurs » ou d'iCloud Private Relay`,10);
+    else if(S.cf.ip&&S.cf.ip.includes(':')===String(d.ip).includes(':')&&S.cf.ip!==d.ip)add(false,`Cloudflare voit une autre IP (${S.cf.ip}) que le service de géolocalisation : sortie réseau instable ou fractionnée`,15)}
+  if(isRelay(d.ip))add(false,'L\'IP principale est elle-même une IP de relais Cloudflare (Private Relay ou WARP) : position réelle masquée',30);
   // 2. Langue
   const regs=(navigator.languages||[navigator.language]).map(l=>l.split('-')[1]).filter(Boolean).map(x=>x.toUpperCase());
   if(regs.length&&d.country_code){if(regs.includes(d.country_code))add(true,`Une langue du navigateur correspond au pays de l'IP (${d.country_code})`,0);
-    else add(false,`Langues du navigateur (${regs.join(', ')}) sans lien avec le pays de l'IP (${d.country_code})`,15);}
+    else add(false,`Langues du navigateur (${regs.join(', ')}) sans lien avec le pays de l'IP (${d.country_code}) : fréquent chez un expatrié, indice faible`,8);}
   // 3. Type d'IP
   if(d.org){if(HOST.test(d.org))add(false,`Le fournisseur « ${d.org} » ressemble à un hébergeur ou à un VPN, pas à un FAI résidentiel`,30);
     else add(true,`Fournisseur « ${d.org} » d'apparence résidentielle ou mobile (à confirmer par une base IP commerciale)`,0);}
@@ -222,6 +241,11 @@ function analyse(){
   // 5. Serveur
   if(S.srv&&!isPriv(S.srv.ip)&&S.srv.ip!==d.ip)add(false,`Le serveur voit ${S.srv.ip} alors que le navigateur sort par ${d.ip} : deux chemins réseau différents`,20);
   if(S.srv&&Object.keys(S.srv.headers).some(k=>/^via$/i.test(k)))add(false,'En-tête « Via » présent : la requête passe par un proxy',10);
+  // 5b. Méthode CalcuLatency : RTT TCP (jusqu'au point où TCP se termine) contre RTT applicatif (jusqu'au navigateur)
+  if(S.srv&&S.srv.tcp&&S.appRtt!=null){const dl=S.appRtt-S.srv.tcp.rtt_ms;
+    if(dl>50)add(false,`RTT applicatif ${S.appRtt} ms contre ${S.srv.tcp.rtt_ms} ms au niveau TCP : la connexion TCP s'arrête sur un proxy plus proche du serveur que ton appareil`,30);
+    else add(true,`RTT TCP (${S.srv.tcp.rtt_ms} ms) et RTT applicatif (${S.appRtt} ms) cohérents : pas de proxy entre toi et le serveur`,0)}
+  if(S.srv&&S.srv.tcp&&S.srv.tcp.snd_mss&&S.srv.tcp.snd_mss<1400)add(false,`MSS annoncé de ${S.srv.tcp.snd_mss} octets : paquets réduits par une encapsulation (tunnel VPN, itinérance ou PPPoE). Indice faible : certains réseaux mobiles réduisent aussi le MSS`,5);
   // 6. GPS
   if(S.gps&&d.latitude!=null){const k=km(S.gps.latitude,S.gps.longitude,+d.latitude,+d.longitude);
     if(k>150)add(false,`Position GPS à ${k} km de la localisation de l'IP`,40);else add(true,`Position GPS cohérente avec l'IP (${k} km d'écart)`,0);}
@@ -237,24 +261,49 @@ function analyse(){
     if(best.id!==near.id)add(false,`Le serveur le plus rapide est ${best.city} (${best.ms} ms), pas ${near.city}, pourtant le plus proche de l'IP`,25);
     if(excess>40){const det=Math.round(excess*60/100)*100;
       add(false,`${near.ms} ms vers ${near.city}, alors qu'une connexion ${mob?'mobile ':''}réellement située près de l'IP mettrait environ ${exp} ms : détour réseau d'environ ${det} km (ordre de grandeur)`,30);
+      // Épingle : quelles régions de mesure sont à une distance de l'IP compatible avec ce détour ?
+      const cand=ok.filter(x=>{const dx=km(la,lo,x.lat,x.lon);return dx>1000&&Math.abs(dx-det)<dx*0.4}).map(x=>x.city);
+      if(cand.length){S.cand=cand;sig.push([null,`Épingle réseau : le détour d'environ ${det} km correspond à la distance entre l'IP et ${cand.join(' ou ')}. L'appareil est probablement dans cette zone et son trafic fait l'aller-retour jusqu'au point de sortie (itinérance, VPN ou box relais).`])}
       const zc=TZC[tz];
-      if(zc){const dz=km(zc[0],zc[1],la,lo);const match=Math.abs(dz-det)<dz*0.5;
+      if(zc&&km(zc[0],zc[1],la,lo)>500){const dz=km(zc[0],zc[1],la,lo);const match=Math.abs(dz-det)<dz*0.5;
         corr={dz,det,match};
         sig.push([null,`Corrélation fuseau + latence : ton fuseau (${tz}) est à ${dz} km de l'IP et le détour mesuré est d'environ ${det} km. ${match?'Les deux concordent : l\'appareil se trouve très probablement dans ce fuseau, et la connexion ressort ailleurs.':'Pas de concordance nette.'}`]);}
     }else add(true,`Latence vers ${near.city} (${near.ms} ms) compatible avec la position de l'IP`,0);
-  }else if(!S.latDone)sig.push([null,'Mesures de latence en cours : l\'analyse sera recalculée à la fin']);
+  }else if(!S.latDone)sig.push([null,'Mesures de latence incomplètes']);
+  // 8. Historique de l'appareil : relier les sessions
+  const prev=H.visits.filter(v=>v.ip!==d.ip||v.tz!==tz);const last=H.visits[H.visits.length-1];
+  if(last&&last.lat!=null&&d.latitude!=null){const k=km(last.lat,last.lon,+d.latitude,+d.longitude),hrs=Math.max((Date.now()-last.t)/3.6e6,1/60),v=Math.round(k/hrs);
+    if(k>500&&v>900)add(false,`Voyage impossible : dernière visite de cet appareil à ${last.city||'?'} (${last.cc}) il y a ${Math.round(hrs*60)} min, soit ${k} km à ${v} km/h`,30)}
+  if(last&&last.tz!==tz)add(false,`Le fuseau de l'appareil a changé depuis la dernière visite (${last.tz} → ${tz})`,15);
+  const elsewhere=[...new Set(H.visits.filter(v=>v.cc&&v.cc!==d.country_code).map(v=>`${v.city||'?'} (${v.cc}, ${v.org||'?'})`))];
+  if(elsewhere.length){S.seen=elsewhere;sig.push([null,`Cet appareil a déjà été vu ailleurs : ${elsewhere.join(' ; ')}. Un service qui garde l'historique relie ces sessions entre elles.`])}
   score=Math.max(0,score);
   // Verdict
   let est;
   if(S.gps)est=`${S.gps.latitude.toFixed(3)}, ${S.gps.longitude.toFixed(3)} (GPS, ±${Math.round(S.gps.accuracy)} m) : le GPS l'emporte sur tout le reste`;
   else if(corr&&corr.match)est=`Région de ${tz.split('/').pop().replace(/_/g,' ')} (fuseau et latence concordent). La connexion ressort à ${d.city||'?'}, ${d.country_name||'?'}, à environ ${corr.dz} km`;
+  else if(S.cand&&S.seen)est=`Probablement vers ${S.cand.join(' ou ')} : le détour réseau l'indique, et cet appareil a déjà été vu à ${S.seen[0]}. La connexion ressort à ${d.city||'?'}, ${d.country_name||'?'}`;
+  else if(S.cand)est=`Probablement vers ${S.cand.join(' ou ')} (détour réseau), malgré une IP à ${d.city||'?'}, ${d.country_name||'?'}`;
   else if(score>=70)est=`${[d.city,d.region,d.country_name].filter(Boolean).join(', ')} : les indices concordent avec l'IP`;
+  else if(d.timezone===tz)est=`Incertaine. Le profil a l'apparence de ${d.city||'?'}, ${d.country_name||'?'}, mais plusieurs indices le contredisent (voir ci-dessous)`;
   else est=`Incertaine. L'IP indique ${d.city||'?'}, ${d.country_name||'?'}, mais l'appareil est réglé sur ${tz.split('/').pop().replace(/_/g,' ')} : un analyste retiendrait plutôt le fuseau de l'appareil`;
   row(sAna,'Position estimée',est,'');
   row(sAna,'Score de cohérence',`${score}/100 · ${score>=80?'profil normal':score>=50?'à surveiller':'profil suspect (VPN, proxy ou incohérence forte)'}`,score<50?'warn':'');
   sig.forEach(([g,t],i)=>row(sAna,`${g===null?'→':g?'✓':'⚠'} Indice ${i+1}`,t,g===false?'warn':''));
 }
-setTimeout(analyse,5000);
+function finalize(timeout){
+  S.cand=null;S.seen=null;analyse();
+  const d=S.ip;
+  if(d){H.visits.push({t:Date.now(),ip:d.ip,cc:d.country_code,city:d.city,org:d.org,tz,lat:d.latitude!=null?+d.latitude:null,lon:d.longitude!=null?+d.longitude:null});H.visits=H.visits.slice(-20);
+    try{localStorage.setItem('empreinte_v1',JSON.stringify(H))}catch(e){}}
+  renderHist();
+  for(const b of ['copy','dl'])document.getElementById(b).disabled=false;
+  document.getElementById('prog').textContent=timeout?'Collecte terminée (certaines mesures n\'ont pas répondu à temps). Tu peux exporter.':'Collecte terminée. Tu peux exporter.';
+}
+function renderHist(){sHist.tb.innerHTML='';R[sHist.title]={};
+  if(!H.visits.length)return row(sHist,'Visites','aucune enregistrée');
+  H.visits.slice().reverse().forEach((v,i)=>row(sHist,new Date(v.t).toLocaleString('fr-CA',{dateStyle:'short',timeStyle:'short'})+(i===0?' (cette visite)':''),`${v.ip} · ${v.city||'?'}, ${v.cc||'?'} · ${v.org||'?'} · fuseau ${v.tz}`))}
+document.getElementById('clr').onclick=()=>{H.visits=[];try{localStorage.removeItem('empreinte_v1')}catch(e){}renderHist();document.getElementById('msg').textContent=' Historique effacé.'};
 
 const exp=()=>JSON.stringify({export_genere_le:new Date().toString(),url:location.href,donnees:R},null,2);
 document.getElementById('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([exp()],{type:'application/json'}));a.download='empreinte-'+new Date().toLocaleDateString('fr-CA')+'.json';document.body.appendChild(a);a.click();a.remove();document.getElementById('msg').textContent=' Fichier téléchargé.'};
