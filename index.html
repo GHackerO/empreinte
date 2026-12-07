@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ce que le site voit</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1416);--ink:light-dark(#14161a,#e8eef0);--mut:light-dark(#5b6470,#93a1a8);--rule:light-dark(#e3e6ea,#22303a);--acc:#0b5d63;--warn:#b54708}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header,main{max-width:900px;margin:auto;padding:24px 16px}
+h1{font-size:clamp(28px,6vw,42px);line-height:1.05;margin:0 0 8px}
+h2{font-size:19px;margin:28px 0 8px;padding-top:12px;border-top:2px solid var(--ink)}
+p.sub{color:var(--mut);margin:0}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+td{padding:7px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+td:first-child{color:var(--mut);width:38%;padding-right:12px}
+td:last-child{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.big{font-size:clamp(26px,7vw,40px);font-weight:700;color:var(--acc);overflow-wrap:anywhere}
+.note{font-size:13.5px;color:var(--mut)}
+.warn{color:var(--warn);font-weight:600}
+button{font:inherit;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;margin:6px 8px 0 0}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+<h1>Ce qu'un site voit de toi</h1>
+<p class="sub">Tout est calculé dans ton navigateur au chargement. Rien n'est envoyé ailleurs, sauf la requête vers un service de géolocalisation IP (ipapi.co ou ipwho.is) pour connaître ton IP publique.</p>
+<div style="margin-top:16px"><span class="note">IP publique</span><div class="big" id="ipbig">…</div><div id="ipsum" class="note"></div></div>
+<button id="geo">Demander la position GPS</button><button id="copy">Copier l'export</button><button id="dl">Télécharger l'export (.json)</button><span id="msg" class="note"></span>
+</header>
+<main id="out"></main>
+<script>
+{
+const R={};
+const out=document.getElementById('out');
+const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function sec(id,title,note){if(!document.getElementById(id)){out.insertAdjacentHTML('beforeend',`<section id="${id}"><h2>${esc(title)}</h2>${note?`<p class="note">${esc(note)}</p>`:''}<table><tbody></tbody></table></section>`)}R[title]=R[title]||{};return{tb:document.querySelector('#'+id+' tbody'),title}}
+function row(s,k,v,cls){R[s.title][k]=v;s.tb.insertAdjacentHTML('beforeend',`<tr><td>${esc(k)}</td><td${cls?` class="${cls}"`:''}>${esc(v)}</td></tr>`)}
+
+// Ordre d'affichage des sections
+const S={rtc:[]};
+const sAna=sec('ana','Analyse : ce qu\'un système anti-fraude en conclurait','Raisonnement automatique sur les indices de cette page (calculé 5 s après le chargement, puis à nouveau si tu autorises le GPS). Heuristique, comme les vrais systèmes : aucun indice seul ne prouve rien.');
+const sNet=sec('net','Réseau et localisation par IP','Ce que n\'importe quel serveur déduit de ton adresse IP. La ville est souvent celle du point de raccordement du FAI.');
+const sSrv=sec('srv','Vu côté serveur (en-têtes HTTP)','Ce que le serveur reçoit à chaque requête, avant même que la page s\'exécute. Disponible seulement si la page est servie par server.py.');
+const sTime=sec('time','Heure, fuseau et langue');
+const sDev=sec('dev','Appareil et navigateur');
+const sScr=sec('scr','Écran et fenêtre');
+const sHw=sec('hw','Matériel');
+const sCon=sec('con','Connexion');
+const sPriv=sec('priv','Stockage et réglages de vie privée');
+const sFp=sec('fp','Empreinte (fingerprint)','Combinées, ces valeurs identifient souvent un appareil de façon unique, même sans cookie.');
+
+// Heure et langue
+const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+const now=new Date();
+const off=-now.getTimezoneOffset();
+row(sTime,'Heure locale de l\'appareil',now.toLocaleString('fr-CA',{dateStyle:'full',timeStyle:'long'}));
+row(sTime,'Fuseau horaire',tz);
+row(sTime,'Décalage UTC',`UTC${off>=0?'+':'-'}${String(Math.floor(Math.abs(off)/60)).padStart(2,'0')}:${String(Math.abs(off)%60).padStart(2,'0')}`);
+row(sTime,'Langues préférées',navigator.languages?.join(', ')||navigator.language);
+row(sTime,'Format régional',Intl.NumberFormat().resolvedOptions().locale+' · '+(1234567.89).toLocaleString());
+row(sTime,'Calendrier / numération',Intl.DateTimeFormat().resolvedOptions().calendar+' / '+Intl.DateTimeFormat().resolvedOptions().numberingSystem);
+
+// Appareil
+row(sDev,'User-Agent',navigator.userAgent);
+row(sDev,'Plateforme déclarée',navigator.platform);
+row(sDev,'Fabricant du navigateur',navigator.vendor||'—');
+const uad=navigator.userAgentData;
+if(uad){
+  row(sDev,'Mobile (Client Hints)',uad.mobile?'oui':'non');
+  uad.getHighEntropyValues(['platform','platformVersion','architecture','bitness','model','fullVersionList','wow64']).then(h=>{
+    row(sDev,'OS (Client Hints)',`${h.platform} ${h.platformVersion}`);
+    row(sDev,'Architecture',`${h.architecture||'?'} ${h.bitness?h.bitness+' bits':''}`);
+    if(h.model)row(sDev,'Modèle d\'appareil',h.model);
+    row(sDev,'Versions exactes',(h.fullVersionList||[]).map(b=>b.brand+' '+b.version).join(' · '));
+  }).catch(()=>{});
+}else row(sDev,'Client Hints','non pris en charge (Safari ou Firefox) : l\'OS se lit dans le User-Agent');
+row(sDev,'PDF intégré',navigator.pdfViewerEnabled?'oui':'non');
+row(sDev,'Piloté par un robot (webdriver)',navigator.webdriver?'oui':'non');
+
+// Écran
+row(sScr,'Résolution de l\'écran',`${screen.width} × ${screen.height}`);
+row(sScr,'Zone utilisable',`${screen.availWidth} × ${screen.availHeight}`);
+row(sScr,'Fenêtre du navigateur',`${innerWidth} × ${innerHeight}`);
+row(sScr,'Densité de pixels',devicePixelRatio);
+row(sScr,'Profondeur de couleur',screen.colorDepth+' bits');
+row(sScr,'Orientation',screen.orientation?.type||'—');
+row(sScr,'Thème système',matchMedia('(prefers-color-scheme: dark)').matches?'sombre':'clair');
+row(sScr,'Gamme de couleurs',matchMedia('(color-gamut: p3)').matches?'P3 (écran large gamme)':'sRGB');
+row(sScr,'Pointeur',matchMedia('(pointer: coarse)').matches?'tactile (doigt)':'précis (souris)');
+
+// Matériel
+row(sHw,'Cœurs CPU (logiques)',navigator.hardwareConcurrency||'—');
+row(sHw,'Mémoire vive (arrondie)',navigator.deviceMemory?navigator.deviceMemory+' Go (plafonné à 8)':'non exposée');
+row(sHw,'Points tactiles max',navigator.maxTouchPoints);
+try{const c=document.createElement('canvas').getContext('webgl');const d=c.getExtension('WEBGL_debug_renderer_info');
+  row(sHw,'Carte graphique',d?c.getParameter(d.UNMASKED_RENDERER_WEBGL):c.getParameter(c.RENDERER));
+  row(sHw,'Fabricant GPU',d?c.getParameter(d.UNMASKED_VENDOR_WEBGL):c.getParameter(c.VENDOR));}catch(e){row(sHw,'Carte graphique','WebGL indisponible')}
+if(navigator.getBattery)navigator.getBattery().then(b=>{row(sHw,'Batterie',`${Math.round(b.level*100)} % · ${b.charging?'en charge':'sur batterie'}`)}).catch(()=>{});
+if(navigator.mediaDevices?.enumerateDevices)navigator.mediaDevices.enumerateDevices().then(l=>{const n=t=>l.filter(d=>d.kind===t).length;row(sHw,'Périphériques média',`${n('videoinput')} caméra(s), ${n('audioinput')} micro(s), ${n('audiooutput')} sortie(s) audio`)}).catch(()=>{});
+
+// Connexion
+const nc=navigator.connection;
+if(nc){row(sCon,'Type estimé',nc.effectiveType);row(sCon,'Débit descendant estimé',nc.downlink+' Mb/s');row(sCon,'Latence estimée',nc.rtt+' ms');if(nc.type)row(sCon,'Type physique',nc.type);row(sCon,'Économiseur de données',nc.saveData?'activé':'désactivé')}
+else row(sCon,'Network Information API','non exposée par ce navigateur');
+// WebRTC : IP locales
+try{const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});const seen=new Set();pc.createDataChannel('x');
+  pc.onicecandidate=e=>{if(!e.candidate)return;const m=e.candidate.candidate.split(' ');const ip=m[4],typ=m[7];if(ip&&!seen.has(ip)){seen.add(ip);S.rtc.push({ip,typ});row(sCon,`IP via WebRTC (${typ==='srflx'?'publique, via STUN':'locale'})`,ip+(ip.endsWith('.local')?' (masquée par le navigateur)':''))}};
+  pc.createOffer().then(o=>pc.setLocalDescription(o));setTimeout(()=>pc.close(),4000);}catch(e){row(sCon,'WebRTC','bloqué')}
+
+// Vie privée
+row(sPriv,'Cookies activés',navigator.cookieEnabled?'oui':'non');
+row(sPriv,'Do Not Track',navigator.doNotTrack??'non défini');
+row(sPriv,'Global Privacy Control',navigator.globalPrivacyControl?'activé':'non');
+row(sPriv,'Page précédente (Referer)',document.referrer||'aucune');
+row(sPriv,'Historique de l\'onglet',history.length+' page(s)');
+if(navigator.storage?.estimate)navigator.storage.estimate().then(s=>row(sPriv,'Quota de stockage',Math.round(s.quota/1e9)+' Go (révèle à peu près l\'espace disque libre)')).catch(()=>{});
+
+// Polices installées
+const fonts=['Arial','Calibri','Cambria','Segoe UI','Helvetica Neue','San Francisco','SF Pro Text','Roboto','Ubuntu','DejaVu Sans','Noto Sans','Consolas','Menlo','Courier New','Georgia','Verdana','Tahoma','Comic Sans MS','Impact','Aptos','Fira Code','JetBrains Mono','Source Code Pro','Lato','Open Sans'];
+const ctx=document.createElement('canvas').getContext('2d');const txt='mmmmmmmmlli10WQ';
+const w=f=>{ctx.font=`72px ${f}`;return ctx.measureText(txt).width};
+const base=['monospace','serif','sans-serif'].map(w);
+const found=fonts.filter(f=>['monospace','serif','sans-serif'].some((b,i)=>w(`"${f}",${b}`)!==base[i]));
+row(sFp,'Polices détectées',`${found.length} sur ${fonts.length} testées : ${found.join(', ')}`);
+// Empreinte canvas
+const cv=document.createElement('canvas');cv.width=240;cv.height=60;const c2=cv.getContext('2d');
+c2.textBaseline='top';c2.font='16px Arial';c2.fillStyle='#f60';c2.fillRect(100,1,62,20);c2.fillStyle='#069';c2.fillText('Eden ✓ empreinte 😃',2,15);c2.fillStyle='rgba(102,204,0,.7)';c2.fillText('Eden ✓ empreinte 😃',4,17);
+const hash=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+hash(cv.toDataURL()).then(h=>row(sFp,'Empreinte canvas (SHA-256)',h.slice(0,32)+'…'));
+setTimeout(()=>hash(JSON.stringify(R)).then(h=>row(sFp,'Empreinte globale de cette page',h.slice(0,32)+'…')),2500);
+
+// En-têtes vus par le serveur (server.py)
+fetch('/headers').then(r=>r.ok?r.json():Promise.reject()).then(j=>{
+  S.srv=j;row(sSrv,'IP vue par le serveur',j.ip);
+  for(const[k,v]of Object.entries(j.headers))row(sSrv,k,v);
+}).catch(()=>row(sSrv,'Statut','page ouverte sans server.py : en-têtes non disponibles. Le serveur verrait au minimum ton IP, ton User-Agent, Accept-Language et les Client Hints.'));
+
+// IP publique et localisation
+const fmt={ip:'IP publique',version:'Version',city:'Ville',region:'Région',country_name:'Pays',postal:'Code postal',latitude:'Latitude',longitude:'Longitude',timezone:'Fuseau de l\'IP',org:'Fournisseur (FAI)',asn:'Numéro AS'};
+function showIP(d){
+  S.ip=d;
+  document.getElementById('ipbig').textContent=d.ip;
+  document.getElementById('ipsum').textContent=[d.city,d.region,d.country_name].filter(Boolean).join(', ')+(d.org?' · '+d.org:'');
+  for(const k in fmt)if(d[k]!=null&&d[k]!=='')row(sNet,fmt[k],d[k]);
+  if(d.timezone&&d.timezone!==tz)row(sNet,'Incohérence détectée',`fuseau de l'IP (${d.timezone}) ≠ fuseau de l'appareil (${tz}) : typique d'un VPN ou d'un proxy, et c'est exactement ce que les détections de fraude regardent`,'warn');
+  else if(d.timezone)row(sNet,'Cohérence IP / appareil','le fuseau de l\'IP correspond à celui de l\'appareil');
+}
+fetch('https://ipapi.co/json/').then(r=>r.json()).then(d=>{if(d.error)throw 0;showIP(d)})
+.catch(()=>fetch('https://ipwho.is/').then(r=>r.json()).then(d=>showIP({ip:d.ip,version:d.type,city:d.city,region:d.region,country_name:d.country,country_code:d.country_code,postal:d.postal,latitude:d.latitude,longitude:d.longitude,timezone:d.timezone?.id,org:d.connection?.isp,asn:d.connection?.asn?'AS'+d.connection.asn:''})))
+.catch(()=>{document.getElementById('ipbig').textContent='indisponible';row(sNet,'Statut','requête bloquée (bloqueur de pub ou page ouverte dans un cadre restreint)')});
+
+// GPS
+document.getElementById('geo').onclick=()=>{
+  if(!navigator.geolocation)return row(sNet,'GPS','non pris en charge');
+  navigator.geolocation.getCurrentPosition(p=>{S.gps=p.coords;setTimeout(analyse,300);row(sNet,'Position GPS / Wi-Fi (avec ton accord)',`${p.coords.latitude.toFixed(5)}, ${p.coords.longitude.toFixed(5)} (précision ±${Math.round(p.coords.accuracy)} m)`)},
+  e=>row(sNet,'Position GPS',`refusée ou indisponible (${e.message})`),{enableHighAccuracy:true,timeout:15000});
+};
+// ---- Analyse ----
+const tzOff=z=>{try{const d=new Date();return Math.round((new Date(d.toLocaleString('en-US',{timeZone:z}))-new Date(d.toLocaleString('en-US',{timeZone:'UTC'})))/60000)}catch(e){return null}};
+const km=(a,b,c,d)=>{const r=x=>x*Math.PI/180,R6=6371,dl=r(c-a),dn=r(d-b);const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2;return Math.round(2*R6*Math.asin(Math.sqrt(h)))};
+const HOST=/amazon|aws|google|microsoft|azure|ovh|hetzner|digitalocean|linode|akamai|vultr|choopa|m247|datacamp|cdn77|leaseweb|contabo|scaleway|oracle|cloudflare|hostinger|ionos|zenlayer|g-core|gcore|nord|proton|mullvad|express|surfshark|private internet|cyberghost|ipvanish|hosting|datacenter|server/i;
+const isPriv=ip=>/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.|::1|f[cd]|fe80)/i.test(ip)||ip.endsWith('.local');
+function analyse(){
+  sAna.tb.innerHTML='';R[sAna.title]={};
+  const d=S.ip,sig=[];let score=100;
+  const add=(ok,txt,pen)=>{sig.push([ok,txt]);if(!ok)score-=pen};
+  if(!d){row(sAna,'Statut','IP publique indisponible : analyse impossible.');return}
+  // 1. Fuseau
+  if(d.timezone){const a=tzOff(d.timezone),b=tzOff(tz);
+    if(d.timezone===tz)add(true,`Fuseau de l'appareil (${tz}) identique à celui de l'IP`,0);
+    else if(a===b)add(false,`Fuseaux différents mais même heure (${d.timezone} / ${tz}) : peu suspect`,8);
+    else add(false,`Heure de l'appareil décalée de ${Math.abs(a-b)/60} h par rapport à la localisation de l'IP (${d.timezone} vs ${tz})`,35);}
+  // 2. Langue
+  const regs=(navigator.languages||[navigator.language]).map(l=>l.split('-')[1]).filter(Boolean).map(x=>x.toUpperCase());
+  if(regs.length&&d.country_code){if(regs.includes(d.country_code))add(true,`Une langue du navigateur correspond au pays de l'IP (${d.country_code})`,0);
+    else add(false,`Langues du navigateur (${regs.join(', ')}) sans lien avec le pays de l'IP (${d.country_code})`,15);}
+  // 3. Type d'IP
+  if(d.org){if(HOST.test(d.org))add(false,`Le fournisseur « ${d.org} » ressemble à un hébergeur ou à un VPN, pas à un FAI résidentiel`,30);
+    else add(true,`Fournisseur « ${d.org} » d'apparence résidentielle ou mobile (à confirmer par une base IP commerciale)`,0);}
+  // 4. WebRTC
+  const pub=S.rtc.filter(x=>!isPriv(x.ip));
+  if(pub.length){const other=pub.filter(x=>x.ip!==d.ip);
+    if(other.length)add(false,`WebRTC révèle une autre IP publique (${other.map(x=>x.ip).join(', ')}) : fuite typique d'un VPN mal configuré`,30);
+    else add(true,'WebRTC ne révèle pas d\'autre IP publique',0);}
+  const loc=S.rtc.filter(x=>isPriv(x.ip)&&!x.ip.endsWith('.local'));
+  if(loc.length)add(false,`IP locale exposée par WebRTC (${loc.map(x=>x.ip).join(', ')}) : renseigne sur ton réseau interne`,5);
+  // 5. Serveur
+  if(S.srv&&!isPriv(S.srv.ip)&&S.srv.ip!==d.ip)add(false,`Le serveur voit ${S.srv.ip} alors que le navigateur sort par ${d.ip} : deux chemins réseau différents`,20);
+  if(S.srv&&Object.keys(S.srv.headers).some(k=>/^via$/i.test(k)))add(false,'En-tête « Via » présent : la requête passe par un proxy',10);
+  // 6. GPS
+  if(S.gps&&d.latitude!=null){const k=km(S.gps.latitude,S.gps.longitude,+d.latitude,+d.longitude);
+    if(k>150)add(false,`Position GPS à ${k} km de la localisation de l'IP`,40);else add(true,`Position GPS cohérente avec l'IP (${k} km d'écart)`,0);}
+  score=Math.max(0,score);
+  // Verdict
+  let est;
+  if(S.gps)est=`${S.gps.latitude.toFixed(3)}, ${S.gps.longitude.toFixed(3)} (GPS, ±${Math.round(S.gps.accuracy)} m) : le GPS l'emporte sur tout le reste`;
+  else if(score>=70)est=`${[d.city,d.region,d.country_name].filter(Boolean).join(', ')} : les indices concordent avec l'IP`;
+  else est=`Incertaine. L'IP indique ${d.city||'?'}, ${d.country_name||'?'}, mais l'appareil est réglé sur ${tz.split('/').pop().replace(/_/g,' ')} : un analyste retiendrait plutôt le fuseau de l'appareil`;
+  row(sAna,'Position estimée',est,'');
+  row(sAna,'Score de cohérence',`${score}/100 · ${score>=80?'profil normal':score>=50?'à surveiller':'profil suspect (VPN, proxy ou incohérence forte)'}`,score<50?'warn':'');
+  sig.forEach(([ok,t],i)=>row(sAna,`${ok?'✓':'⚠'} Indice ${i+1}`,t,ok?'':'warn'));
+}
+setTimeout(analyse,5000);
+
+const exp=()=>JSON.stringify({export_genere_le:new Date().toString(),url:location.href,donnees:R},null,2);
+document.getElementById('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([exp()],{type:'application/json'}));a.download='empreinte-'+new Date().toLocaleDateString('fr-CA')+'.json';document.body.appendChild(a);a.click();a.remove();document.getElementById('msg').textContent=' Fichier téléchargé.'};
+document.getElementById('copy').onclick=()=>navigator.clipboard.writeText(exp()).then(()=>{document.getElementById('msg').textContent=' Copié.'},()=>{document.getElementById('msg').textContent=' Copie refusée par le navigateur.'});
+}
+</script>
+</body>
+</html>

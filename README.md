@@ -1,0 +1,27 @@
+# Empreinte
+
+Page de test qui affiche tout ce qu'un site web peut récupérer sur l'appareil qui l'ouvre, puis raisonne comme un système anti-fraude pour estimer la position réelle.
+
+## Ce que la page montre
+
+- **Analyse** : position estimée, score de cohérence sur 100 et indices concordants ou suspects (fuseau horaire, langue, type d'IP, fuites WebRTC, GPS).
+- **Réseau** : IP publique, ville, région, FAI, numéro AS (via ipapi.co, avec ipwho.is en secours).
+- **Vu côté serveur** : en-têtes HTTP reçus (seulement avec `server.py`).
+- **Appareil, écran, matériel, connexion** : OS, modèle, GPU, cœurs, RAM, batterie, résolution, type de réseau.
+- **Empreinte** : polices installées, empreinte canvas, empreinte globale.
+- **Export** : boutons « Copier l'export » et « Télécharger l'export (.json) ».
+
+Rien n'est envoyé ailleurs, à part la requête de géolocalisation IP.
+
+## Utilisation
+
+- **En ligne** : via GitHub Pages (`https://ghackero.github.io/empreinte/`), une fois le dépôt public et Pages activé.
+- **En local, avec les en-têtes serveur** :
+
+  ```bash
+  python3 server.py        # port 8000 par défaut
+  ```
+
+  Puis ouvrir `http://localhost:8000`, ou `http://<IP-du-PC>:8000` depuis un téléphone sur le même Wi-Fi. Pour un test vu d'Internet : `ngrok http 8000`.
+
+Aucune dépendance : HTML/JS pur et bibliothèque standard Python.
