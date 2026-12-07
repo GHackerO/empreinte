@@ -205,7 +205,7 @@ function analyse(){
   const d=S.ip,sig=[];let score=100;
   const add=(ok,txt,pen)=>{sig.push([ok,txt]);if(!ok)score-=pen};
   if(!d){row(sAna,'Statut','IP publique indisponible : analyse impossible.');return}
-  const mob=/mobile|wireless|cellular|lte|telecom|orange|sfr|bouygues|vodafone|t-mobile|verizon|rogers|telus|fido/i.test(d.org||'');
+  const mob=/mobile|wireless|cellular|lte/i.test(d.org||''); // Orange, SFR, Bell… partagent fixe et mobile : on ne suppose le mobile que si le nom l'indique
   // 0. Fuseau falsifié ? (Intl et Date doivent donner le même décalage)
   if(tzOff(tz)!==-new Date().getTimezoneOffset())add(false,'Le fuseau annoncé par Intl ne correspond pas au décalage de Date : fuseau modifié par une extension ou un outil d\'anti-détection',40);
   // 1. Fuseau
